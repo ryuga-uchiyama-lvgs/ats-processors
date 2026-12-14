@@ -104,7 +104,15 @@ login:
     コンサル:
       email: "xxxxx@example.com"
       password: "********"
+
+  # HRMOSだけで使うアカウント
+  hrmos_accounts:
+    EP:
+      email: "xxxxx@example.com"
+      password: "********"
 ```
+
+`hrmos_accounts` のEPはHRMOS実行時だけ追加されます。認証情報はGit管理外の `config.yaml` に保存してください。
 
 ### 1-3. 実行
 
