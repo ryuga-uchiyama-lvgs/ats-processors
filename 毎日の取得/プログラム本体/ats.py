@@ -66,11 +66,7 @@ if __name__ == "__main__":
     output_dir = f"output/{use_media}"
     os.makedirs(output_dir, exist_ok=True)
 
-    accounts = config["login"]["accounts"]
-    if use_media == "hrmos":
-        accounts = {**accounts, **config["login"].get("hrmos_accounts", {})}
-
-    for category, creds in accounts.items():
+    for category, creds in config["login"]["accounts"].items():
         print(f"\n=== 🏁 [{category}] ログイン処理開始（{use_media}）===")
         print(f"📨 ID: {creds['email']}")
 
