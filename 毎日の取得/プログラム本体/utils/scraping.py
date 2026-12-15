@@ -34,11 +34,18 @@ def crawl_site(driver, date_str, media_name, filename, allowed_companies=None):
                 job_title = job.text.strip()
                 parent = job.find_element(By.XPATH, "./ancestor::a[1]")
                 job_url = parent.get_attribute("href")
+                job_company = company_name
+                if allowed_companies:
+                    labels = parent.find_elements(By.CSS_SELECTOR, "span.midpriority")
+                    if labels:
+                        listed_company = labels[0].text.strip()
+                        if listed_company.startswith("合同会社"):
+                            job_company = listed_company
 
                 results.append({
                     "取得日": date_str,
                     "媒体名": media_name,
-                    "会社名": company_name,
+                    "会社名": job_company,
                     "求人ページ用": job_url,
                     "募集職種": job_title,
                     "求人カテゴリ": "",
