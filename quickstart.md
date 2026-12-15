@@ -110,9 +110,10 @@ login:
     DMM_EXNOA:
       email: "xxxxx@example.com"
       password: "********"
+      companies: ["DMM.comGroup"]
 ```
 
-`DMM_EXNOA` はHRMOS実行時にだけ追加されます。認証情報はGit管理外の `config.yaml` に保存してください。
+`DMM_EXNOA` はHRMOS実行時にDMM.comGroupだけを取得します。認証情報はGit管理外の `config.yaml` に保存してください。
 
 ### 1-3. 実行
 

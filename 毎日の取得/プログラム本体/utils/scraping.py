@@ -7,13 +7,15 @@ from selenium.webdriver.support import expected_conditions as EC
 from selenium.webdriver.support.ui import Select
 from selenium.common.exceptions import InvalidSessionIdException, TimeoutException
 
-def crawl_site(driver, date_str, media_name, filename):
+def crawl_site(driver, date_str, media_name, filename, allowed_companies=None):
     results = []
     company_links = driver.find_elements(By.CSS_SELECTOR, "a[href^='/agent/corporates/']")
 
     for company_link in company_links:
         try:
             company_name = company_link.find_element(By.CSS_SELECTOR, "span.normal").text.strip()
+            if allowed_companies and company_name not in allowed_companies:
+                continue
             href = company_link.get_attribute("href")
             driver.execute_script("window.open(arguments[0]);", href)
             driver.switch_to.window(driver.window_handles[1])

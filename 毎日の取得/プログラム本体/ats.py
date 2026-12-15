@@ -84,7 +84,13 @@ if __name__ == "__main__":
         filename = f"{output_dir}/{use_media}_{category}_item_list_{today}.csv"
         print(f"📥 クローリング開始: {filename}")
         try:
-            crawl_func(driver, today, use_media, filename)
+            if use_media == "hrmos":
+                crawl_func(
+                    driver, today, use_media, filename,
+                    allowed_companies=creds.get("companies"),
+                )
+            else:
+                crawl_func(driver, today, use_media, filename)
             print(f"📤 クローリング完了: {filename}")
         except Exception as e:
             print(f"⚠️ クローリング中にエラー：{e}")
