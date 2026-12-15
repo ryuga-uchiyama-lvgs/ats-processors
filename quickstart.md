@@ -104,7 +104,15 @@ login:
     コンサル:
       email: "xxxxx@example.com"
       password: "********"
+
+  # HRMOSでのみ使用する企業別アカウント
+  hrmos_accounts:
+    DMM_EXNOA:
+      email: "xxxxx@example.com"
+      password: "********"
 ```
+
+`DMM_EXNOA` はHRMOS実行時にだけ追加されます。認証情報はGit管理外の `config.yaml` に保存してください。
 
 ### 1-3. 実行
 
