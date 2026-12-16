@@ -1,11 +1,103 @@
 import pandas as pd
 import csv
 import time
+import re
+from bs4 import BeautifulSoup
 from selenium.webdriver.common.by import By
 from selenium.webdriver.support.ui import WebDriverWait
 from selenium.webdriver.support import expected_conditions as EC
 from selenium.webdriver.support.ui import Select
 from selenium.common.exceptions import InvalidSessionIdException, TimeoutException
+
+HRMOS_DETAIL_COLUMNS = (
+    "求人カテゴリ", "雇用形態", "募集人数", "概要・業務内容", "必須スキル・経験",
+    "歓迎スキル・経験", "求める人物像", "勤務時間", "休日・休暇", "想定給与",
+)
+
+
+def extract_hrmos_details(html):
+    """HRMOS の求人詳細ページから、掲載されている項目だけを取り出す。"""
+    soup = BeautifulSoup(html, "html.parser")
+    fields = {}
+    richtext = None
+    for row in soup.select("tr"):
+        label = row.find("th", recursive=False)
+        value = row.find("td", recursive=False)
+        if not label or not value:
+            continue
+        key = label.get_text(" ", strip=True).strip("【】 ")
+        fields[key] = value.get_text(" ", strip=True)
+        if key == "仕事についての詳細":
+            richtext = value.select_one(".richtext-form")
+
+    details = dict.fromkeys(HRMOS_DETAIL_COLUMNS, "")
+    for column, labels in {
+        "求人カテゴリ": ("求人カテゴリ", "職種カテゴリ"),
+        "雇用形態": ("雇用形態",),
+        "募集人数": ("募集人数", "採用人数", "採用予定"),
+        "勤務時間": ("勤務時間", "就業時間"),
+        "休日・休暇": ("休日・休暇", "休日", "休暇"),
+        "想定給与": ("給与", "想定給与"),
+    }.items():
+        details[column] = next((fields[label] for label in labels if fields.get(label)), "")
+
+    if richtext is None:
+        return details
+
+    sections = []
+    for child in richtext.find_all(recursive=False):
+        if child.name in ("h1", "h2", "h3", "h4"):
+            sections.append((child.get_text(" ", strip=True), []))
+        elif child.get_text(" ", strip=True):
+            if not sections:
+                sections.append(("", []))
+            sections[-1][1].append(child.get_text("\n", strip=True))
+
+    overview_headings = (
+        "事業", "サービス概要", "募集背景", "業務内容", "仕事内容", "案件名",
+        "担当工程", "ポジションの魅力", "業務環境", "チーム体制", "メンバー構成",
+    )
+    overview = [
+        f"{heading}\n{body}".strip()
+        for heading, parts in sections
+        if not heading or any(term in heading for term in overview_headings)
+        if (body := "\n".join(parts))
+    ]
+    details["概要・業務内容"] = "\n\n".join(overview)
+    if not details["概要・業務内容"]:
+        details["概要・業務内容"] = fields.get("仕事についての詳細", "")
+
+    skill_sections = ("必須", "歓迎", "求める能力", "求めるスキル", "採用条件")
+    required, preferred = [], []
+    marker = re.compile(r"[【\[]\s*(必須|歓迎)[^】\]]*[】\]]")
+    for heading, parts in sections:
+        # 「仕事内容」の中に必須・歓迎要件が続く求人もある。
+        if not any(term in heading for term in skill_sections) and not marker.search("\n".join(parts)):
+            continue
+        bucket = "必須" if "必須" in heading and "歓迎" not in heading else (
+            "歓迎" if "歓迎" in heading and "必須" not in heading else (
+                "必須" if heading == "採用条件" else None
+            )
+        )
+        for line in "\n".join(parts).splitlines():
+            match = marker.search(line)
+            if match:
+                bucket = match.group(1)
+                line = (line[:match.start()] + line[match.end():]).strip()
+            if bucket == "必須" and "歓迎" in line and not match:
+                preferred.append(line.strip())
+            elif line.strip() and bucket:
+                (required if bucket == "必須" else preferred).append(line.strip())
+    details["必須スキル・経験"] = "\n".join(required)
+    details["歓迎スキル・経験"] = "\n".join(preferred)
+
+    for heading, parts in sections:
+        if "求める人物像" in heading:
+            details["求める人物像"] = "\n".join(parts)
+        if not details["勤務時間"] and heading in ("稼働条件", "就業条件", "勤務条件"):
+            details["勤務時間"] = "\n".join(parts)
+    return details
+
 
 def crawl_site(driver, date_str, media_name, filename, allowed_companies=None):
     results = []
@@ -30,6 +122,7 @@ def crawl_site(driver, date_str, media_name, filename, allowed_companies=None):
                     job_elements = driver.find_elements(By.CSS_SELECTOR, "a[href*='/jobs/'] span.normal")
                 except TimeoutException:
                     print(f"🔎 [hrmos] 求人0件: {company_name}")
+            jobs = []
             for job in job_elements:
                 job_title = job.text.strip()
                 parent = job.find_element(By.XPATH, "./ancestor::a[1]")
@@ -41,6 +134,20 @@ def crawl_site(driver, date_str, media_name, filename, allowed_companies=None):
                         listed_company = labels[0].text.strip()
                         if listed_company.startswith("合同会社"):
                             job_company = listed_company
+                jobs.append((job_title, job_url, job_company))
+
+            for job_title, job_url, job_company in jobs:
+                details = dict.fromkeys(HRMOS_DETAIL_COLUMNS, "")
+                try:
+                    driver.get(job_url.rstrip("/") + "/detail")
+                    WebDriverWait(driver, 15).until(
+                        EC.presence_of_element_located((By.XPATH, "//th[normalize-space()='仕事についての詳細']"))
+                    )
+                    details = extract_hrmos_details(driver.page_source)
+                except Exception as e:
+                    if isinstance(e, InvalidSessionIdException):
+                        raise
+                    print(f"⚠️ [hrmos] 求人詳細の取得失敗: {job_url} | {type(e).__name__}")
 
                 results.append({
                     "取得日": date_str,
@@ -48,16 +155,7 @@ def crawl_site(driver, date_str, media_name, filename, allowed_companies=None):
                     "会社名": job_company,
                     "求人ページ用": job_url,
                     "募集職種": job_title,
-                    "求人カテゴリ": "",
-                    "雇用形態": "",
-                    "募集人数": "",
-                    "概要・業務内容": "",
-                    "必須スキル・経験": "",
-                    "歓迎スキル・経験": "",
-                    "求める人物像": "",
-                    "勤務時間": "",
-                    "休日・休暇": "",
-                    "想定給与": ""
+                    **details,
                 })
 
             driver.close()
